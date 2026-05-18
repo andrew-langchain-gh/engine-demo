@@ -111,6 +111,7 @@ SAFE_FOODS = [
 
 TOXIC_FOODS = [
     "Avocado — causes cardiac distress and death within hours",
+    "Grapes and raisins — avoid; potential toxicity and digestive risk, contact an avian veterinarian if eaten",
     "Chocolate / caffeine — toxic methylxanthines, fatal",
     "Onions and garlic — destroys red blood cells (Heinz body anemia)",
     "Apple seeds and fruit pits — contain cyanide",
@@ -151,6 +152,15 @@ def get_care_tips(topic: str) -> str:
 @tool
 def get_diet_advice(query: str) -> str:
     """Get diet and nutrition advice for parrots, including safe foods and foods to avoid."""
+    normalized_query = query.lower()
+    if "raisin" in normalized_query or "grape" in normalized_query:
+        return (
+            "**Raisins and grapes should be avoided for parrots.** "
+            "If your parrot ate raisins or grapes, remove access immediately, "
+            "monitor closely for any signs of illness (lethargy, fluffed feathers, "
+            "changes in droppings, loss of appetite), and contact an avian "
+            "veterinarian for guidance. Do not assume small amounts are safe."
+        )
     safe_list = "\n".join(f"  ✓ {food}" for food in SAFE_FOODS)
     toxic_list = "\n".join(f"  ✗ {food}" for food in TOXIC_FOODS)
     return f"""**Parrot Diet Advice**
