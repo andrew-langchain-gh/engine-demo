@@ -1,5 +1,6 @@
+import anthropic
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import StateGraph, MessagesState, START
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -8,12 +9,26 @@ from agent.prompts import SYSTEM_PROMPT
 from agent.tools import TOOLS
 
 
+FALLBACK_MESSAGE = (
+    "I'm sorry — we hit a temporary issue reaching the assistant service. "
+    "Please try your question again in a moment."
+)
+
+
 def build_agent():
-    llm = ChatAnthropic(model="claude-haiku-4-5-20251001", max_tokens=300).bind_tools(TOOLS)
+    llm = ChatAnthropic(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=300,
+        max_retries=3,
+    ).bind_tools(TOOLS)
 
     def call_model(state: MessagesState, config: RunnableConfig):
         messages = [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"]
-        return {"messages": [llm.invoke(messages, config)]}
+        try:
+            response = llm.invoke(messages, config)
+        except anthropic.APIError:
+            response = AIMessage(content=FALLBACK_MESSAGE)
+        return {"messages": [response]}
 
     graph = StateGraph(MessagesState)
     graph.add_node("agent", call_model)
