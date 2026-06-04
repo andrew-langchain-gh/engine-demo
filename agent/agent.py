@@ -1,5 +1,10 @@
+import logging
+import random
+import time
+
+import anthropic
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import StateGraph, MessagesState, START
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -7,13 +12,43 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from agent.prompts import SYSTEM_PROMPT
 from agent.tools import TOOLS
 
+logger = logging.getLogger(__name__)
+
+_RATE_LIMIT_FALLBACK = (
+    "I'm hitting capacity right now and couldn't complete that lookup. "
+    "Please retry in a few seconds, or escalate if this is urgent."
+)
+
+
+def _invoke_with_rate_limit_retry(llm, messages, config, max_attempts: int = 3):
+    """Invoke the LLM, retrying transient 429s with jittered exponential backoff."""
+    for attempt in range(max_attempts):
+        try:
+            return llm.invoke(messages, config)
+        except anthropic.RateLimitError as exc:
+            if attempt == max_attempts - 1:
+                logger.warning(
+                    "anthropic rate limit exhausted after %d attempts; returning fallback message",
+                    max_attempts,
+                    exc_info=exc,
+                )
+                return AIMessage(content=_RATE_LIMIT_FALLBACK)
+            delay = (2 ** attempt) + random.uniform(0, 1)
+            logger.warning(
+                "anthropic rate limit on attempt %d/%d; sleeping %.2fs before retry",
+                attempt + 1,
+                max_attempts,
+                delay,
+            )
+            time.sleep(delay)
+
 
 def build_agent():
     llm = ChatAnthropic(model="claude-haiku-4-5-20251001", max_tokens=300).bind_tools(TOOLS)
 
     def call_model(state: MessagesState, config: RunnableConfig):
         messages = [SystemMessage(content=SYSTEM_PROMPT)] + state["messages"]
-        return {"messages": [llm.invoke(messages, config)]}
+        return {"messages": [_invoke_with_rate_limit_retry(llm, messages, config)]}
 
     graph = StateGraph(MessagesState)
     graph.add_node("agent", call_model)
